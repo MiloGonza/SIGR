@@ -1,0 +1,202 @@
+INTRODUCCION
+
+Contexto del sistema de restaurante. Punto y Sazon es un sistema de gestion de pedidos y reservas disenado para restaurantes. La plataforma permite a los clientes realizar reservas de mesa, consultar la disponibilidad en tiempo real, gestionar pedidos en linea y recibir confirmaciones automaticas de sus solicitudes. El sistema se organiza en varios modulos funcionales: reservas de mesa, pedidos, autenticacion de usuarios, metodos de pago, carrito de compras, informacion de restaurantes, categorias de platos, mesas y turnos de trabajo. Participan tres roles diferenciados: el cliente, que consulta y reserva; el mesero, que atiende reservas y gestiona turnos; y el administrador, que administra el catalogo, las mesas y la operacion general. El backend esta desarrollado con Django 6.1.3 y Django REST Framework, mientras que el frontend utiliza React con Vite. La base de datos es PostgreSQL, aunque los tests se ejecutan sobre SQLite en memoria durante la integracion continua.
+
+Justificacion de la necesidad de un pipeline automatizado. En el desarrollo de software, cada cambio introducido al codigo fuente puede generar errores que solo se descubren en produccion si no existe una barrera de validacion previa. Un pipeline de integracion y entrega continua automatiza la comprobacion de cada cambio antes de que llegue al usuario final. Para este sistema, el pipeline asegura que cualquier modificacion en reservas, pedidos o autenticacion sea compilada, probada y auditada antes del despliegue simulado. Esto reduce los errores en produccion, acelera el ciclo de vida del desarrollo y garantiza entregas frecuentes y de calidad. La automatizacion elimina la intervencion manual en tareas repetitivas, como la ejecucion de pruebas o la verificacion de migraciones, y permite que el equipo se concentre en el desarrollo de funcionalidades en lugar de en la comprobacion rutinaria del codigo.
+
+1. ANALISIS DEL SISTEMA
+
+Funcionalidades principales del sistema. El sistema de restaurante permite a los usuarios gestionar reservas de mesas, realizar pedidos en linea, consultar el catalogo de platos organizados por categorias, administrar metodos de pago y llevar el control de turnos del personal de sala. Los clientes pueden verificar la disponibilidad de mesas para una fecha y hora determinadas, crear una reserva y recibir una confirmacion del estado de su solicitud. Los meseros gestionan las reservas asignadas a su restaurante, aceptan, completan o cancelan peticiones y controlan la disponibilidad de mesas en tiempo real. Los administradores configuran restaurantes, categorias, platos y notificaciones, y supervisan la operacion global desde el panel de control.
+
+Modulos incluidos en el pipeline. Todos los modulos del sistema pasan por las comprobaciones del pipeline para evitar regresiones. El modulo de reservations gestiona solicitudes de mesa, estados de reserva y la liberacion de mesas al completar o cancelar una aceptada. El modulo de orders maneja pedidos, estados de pedido y numeracion automatica. El modulo de users gestiona cuentas, direcciones y permisos por rol. El modulo de tables controla mesas y su disponibilidad. El modulo de payment_methods administra metodos de pago y normaliza resumenes de pago. El modulo de carts gestiona el carrito de compras. El modulo de restaurants administra restaurantes, platos y notificaciones. El modulo de categories organiza el catalogo por categorias de platos. El modulo de shifts registra turnos de trabajo del personal.
+
+Puntos críticos del flujo de desarrollo. Los puntos críticos que deben automatizarse incluyen la verificacion de que las migraciones de base de datos no queden pendientes, la ejecucion de pruebas de integración para reservas y pedidos, la comprobación de vulnerabilidades en dependencias de backend y frontend, y la validación de que la configuración de despliegue cumpla con los requisitos de seguridad. También es crítico asegurar que cualquier cambio en el frontend no rompa la compilación y que la URL de la API esté correctamente configurada en tiempo de compilación.
+
+2. DISEÑO DEL PIPELINE CI/CD
+
+Etapas principales del pipeline. El pipeline sigue seis etapas bien definidas. La primera es el disparo, activado por push o pull request a la rama principal. La segunda es la preparación, donde se extrae el código, se configuran los entornos de Python y Node, se crean cachés de dependencias y se instalan herramientas. La tercera es el backend, que ejecuta comprobaciones de Django, verifica migraciones pendientes, ejecuta los 39 tests sobre SQLite en memoria y realiza auditorías de seguridad. La cuarta es el frontend, que instala dependencias con pnpm, ejecuta linting, compila con Vite y audita vulnerabilidades. La quinta es la validación implícita, donde los jobs anteriores son prerrequisito del siguiente y ninguno avanza si falla uno. La sexta es el despliegue simulado, que solo corre en push a main después de que todo pase.
+
+Herramientas utilizadas para cada etapa. GitHub Actions es el orquestador, gratuito y integrado en el repositorio. Para el backend se utiliza Python 3.13 con Django 6.1.3 y Django REST Framework 3.18.3, ejecutados en un entorno virtual creado con venv. El análisis estático del código Python se realiza con ruff, seleccionando los errores más críticos E9, F63, F7 y F82. La auditoría de vulnerabilidades de dependencias de Python se ejecuta con pip-audit. Los tests se ejecutan con el framework de pruebas de Django sobre SQLite en memoria, evitando la necesidad de una base de datos externa. Para el frontend se utiliza Node 22 y pnpm 12, con instalación mediante pnpm install --frozen-lockfile para garantizar reproducibilidad. El linting se ejecuta con eslint, la auditoría de vulnerabilidades con pnpm audit y la compilación con vite build. La URL de la API se inyecta mediante VITE_API_URL en tiempo de compilación. Los artefactos del frontend se suben como artefacto descargable de GitHub Actions.
+
+Diagrama del pipeline completo. El siguiente diagrama Mermaid muestra el flujo completo del pipeline, indicando la secuencia de procesos automatizados, los puntos de decisión y las salidas esperadas en cada rama.
+
+Diagrama:
+
+flowchart TD
+    A[Push / PR a main] --> B[Checkout + cachés]
+    B --> C[Job backend]
+    B --> D[Job frontend]
+    C --> C1[manage.py check y migraciones]
+    C1 --> C2[39 tests SQLite en memoria]
+    C2 --> C3[ruff + pip-audit + check --deploy]
+    D --> D1[pnpm install --frozen-lockfile]
+    D1 --> D2[pnpm lint]
+    D2 --> D3[pnpm build con VITE_API_URL]
+    D3 --> D4[pnpm audit]
+    C3 --> E{¿Todo OK?}
+    D4 --> E
+    E -- No --> F[Fallo: el despliegue no corre]
+    E -- Sí --> G[Despliegue simulado solo en push a main]
+    G --> H[Artefacto frontend-dist + GITHUB_STEP_SUMMARY]
+
+Archivo de configuración simulado. El pipeline se configura en el archivo .github/workflows/ci-cd-simulado.yml, versionado junto al resto del código. El job backend crea el entorno virtual, instala dependencias, ejecuta manage.py check, makemigrations --check --dry-run, los tests, ruff, pip-audit y manage.py check --deploy con variables ficticias de producción para validar la configuración de seguridad sin exponer secretos reales. El job frontend instala dependencias con pnpm install --frozen-lockfile, ejecuta pnpm lint, pnpm audit --audit-level=high y pnpm build con una URL de ejemplo. El job de despliegue simulado solo se ejecuta en push a main, descarga el artefacto del frontend, imprime los pasos de staging simulados y escribe el resumen en GITHUB_STEP_SUMMARY.
+
+Configuracion:
+
+name: CI/CD simulado
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: python -m venv Back/.venv
+      - run: Back/.venv/bin/pip install -r Back/requirements.txt pip-audit ruff
+      - env:
+          DB_NAME: sigr_ci
+          DB_USER: sigr_ci
+          DB_PASSWORD: ci-only
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+        run: |
+          cd Back
+          .venv/bin/python manage.py check
+          .venv/bin/python manage.py makemigrations --check --dry-run
+          bash run-tests.sh test --verbosity 2 --noinput
+      - run: Back/.venv/bin/ruff check --select E9,F63,F7,F82 Back
+      - run: Back/.venv/bin/pip-audit --no-deps -r Back/requirements.txt
+      - env:
+          DB_NAME: sigr_ci
+          DB_USER: sigr_ci
+          DB_PASSWORD: ci-only
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DEBUG: 'False'
+          SECRET_KEY: ci-only-secret-ficticio
+          ALLOWED_HOSTS: ci.example.invalid
+          SECURE_SSL_REDIRECT: 'True'
+          SESSION_COOKIE_SECURE: 'True'
+          CSRF_COOKIE_SECURE: 'True'
+          SECURE_HSTS_SECONDS: '31536000'
+          SECURE_HSTS_INCLUDE_SUBDOMAINS: 'True'
+          SECURE_HSTS_PRELOAD: 'True'
+        run: |
+          cd Back
+          .venv/bin/python manage.py check --deploy
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: Front/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: Front
+      - run: pnpm lint
+        working-directory: Front
+      - run: pnpm audit --audit-level=high
+        working-directory: Front
+      - env:
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'http://127.0.0.1:8000' }}
+        run: pnpm build
+        working-directory: Front
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: Front/dist
+
+  despliegue-simulado:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist
+      - run: |
+          echo "Desplegando a staging simulado..."
+          echo "Artefactos recibidos:"
+          find dist -maxdepth 1 -type f | sort
+          echo "SIMULADO: gunicorn config.wsgi:application"
+          echo "SIMULADO: nginx sirve /static/ y /media/"
+      - run: |
+          echo "### Resultado" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Backend: OK" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Frontend: OK" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Staging: simulado" >> "$GITHUB_STEP_SUMMARY"
+
+3. SIMULACIÓN DE EJECUCIÓN DEL PIPELINE
+
+Descripción paso a paso de la simulación. La ejecución del pipeline comienza con un push o pull request a la rama principal. GitHub Actions extrae el código y configura los entornos de ejecución en paralelo para backend y frontend. El job backend crea un entorno virtual de Python, instala las dependencias listadas en Back/requirements.txt junto con pip-audit y ruff, y ejecuta los comandos de verificación desde el directorio Back. Primero ejecuta manage.py check para validar la configuración de Django, luego makemigrations --check --dry-run para asegurar que no existen migraciones pendientes sin commitear, y finalmente los tests con run-tests.sh test --verbosity 2 --noinput, que corren 39 pruebas sobre SQLite en memoria. Después, ruff analiza el código Python seleccionando errores críticos, pip-audit audita las dependencias en busca de vulnerabilidades conocidas y manage.py check --deploy valida la configuración de seguridad con variables ficticias de producción.
+
+En paralelo, el job frontend configura Node 22 y pnpm 12, instala las dependencias con pnpm install --frozen-lockfile para mantener el lockfile exacto, ejecuta pnpm lint para análisis estático de JavaScript, pnpm audit --audit-level=high para detectar vulnerabilidades y pnpm build para compilar la aplicación con Vite, inyectando VITE_API_URL en tiempo de compilación. Si ambos jobs terminan correctamente, el job de despliegue simulado descarga el artefacto frontend-dist, imprime los pasos simulados de staging y escribe el resumen del resultado en GITHUB_STEP_SUMMARY.
+
+Resultados esperados en cada etapa. La etapa de preparación debe crear entornos reproducibles sin errores de dependencias. El backend debe pasar manage.py check sin problemas, reportar No changes detected en makemigrations --check --dry-run, ejecutar los 39 tests con resultado OK, pasar ruff sin errores, no encontrar vulnerabilidades con pip-audit y completar manage.py check --deploy sin problemas. El frontend debe completar pnpm lint sin errores, pasar pnpm audit con vulnerabilidades no críticas o sin vulnerabilidades, y generar el bundle en Front/dist con el mensaje built in. El despliegue simulado debe descargar el artefacto, imprimir los mensajes SIMULADO y escribir el resumen en GITHUB_STEP_SUMMARY.
+
+Simulación de fallos y medidas de corrección. Se identifican cuatro tipos de fallos que pueden ocurrir en el pipeline. Un test fallido pone el job backend en rojo y bloquea el despliegue; la corrección es arreglar el test o el código, nunca saltarse la prueba. Una migración pendiente hace que makemigrations --check falle; la corrección es generar y commitear la migración antes de seguir. Un import roto en el frontend hace que pnpm build falle; la corrección es restaurar el archivo referenciado o corregir la ruta de importación. Una dependencia vulnerable hace que la auditoría avise; la corrección es actualizar la versión fijada en el lockfile o reemplazar la dependencia. Los fallos se documentan por escrito y no se crean commits ni runs rojos en GitHub para provocarlos.
+
+Evidencias de ejecución. Las evidencias locales se capturaron ejecutando los mismos comandos que utiliza el pipeline en GitHub. En el backend, manage.py check reportó sin problemas, makemigrations --check --dry-run indicó que no hay cambios detectados, los 39 tests terminaron con resultado OK, ruff verificó que todos los checks pasaron y pip-audit no encontró vulnerabilidades conocidas. El comando manage.py check --deploy con variables ficticias de producción también terminó sin problemas. En el frontend, pnpm lint terminó sin errores, pnpm audit reportó una vulnerabilidad moderada sin bloquear el build, y pnpm build generó el bundle en el directorio Front/dist.
+
+Salida de consola del backend:
+
+System check identified no issues (0 silenced).
+No changes detected
+Creating test database for alias default ...
+Found 39 test(s).
+...
+Ran 39 tests in 33.603s
+OK
+Destroying test database ...
+All checks passed!
+No known vulnerabilities found
+System check identified no issues (0 silenced).
+
+Salida de consola del frontend:
+
+$ eslint .
+1 vulnerabilities found
+Severity: 1 moderate
+$ vite build
+vite v8.3.6 building client environment for production...
+transforming...
+✓ 5012 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html 0.45 kB
+dist/assets/ventas-DIXy84D7.png 1,756.57 kB
+✓ built in 9.00s
+
+4. VALIDACIÓN DE CALIDAD Y SEGURIDAD
+
+Validación de requisitos no funcionales. La seguridad se valida mediante la ausencia de secretos reales en el repositorio, el uso de variables ficticias en el entorno de integración continua para la comprobación de despliegue, la auditoría de dependencias con pip-audit y pnpm audit, y el análisis estático de código con ruff y eslint. El rendimiento se apoya en la caché de pip y pnpm, que evita reinstalar dependencias en cada ejecución, y en la ejecución paralela de los jobs backend y frontend, que reduce el tiempo total del pipeline. La disponibilidad se asegura mediante el despliegue simulado, que solo corre en push a main y depende de que todas las etapas anteriores terminen correctamente, y mediante el endpoint /health/ que permite verificar el estado del sistema de forma manual.
+
+Herramientas y técnicas integradas. El pipeline integra al menos dos herramientas específicas para asegurar la validación de calidad y seguridad. El análisis estático de código con ruff detecta errores de sintaxis, importaciones no utilizadas y problemas de estilo en el código Python antes de que lleguen a producción. La auditoría de vulnerabilidades con pip-audit y pnpm audit escanea las dependencias del backend y del frontend en busca de vulnerabilidades conocidas, permitiendo corregir o reemplazar paquetes comprometidos antes del despliegue. Además, manage.py check --deploy valida que la configuración de producción cumpla con los requisitos de seguridad de Django, como cookies seguras, redirección SSL y encabezados HSTS.
+
+5. BUENAS PRÁCTICAS Y AUTOMATIZACIÓN SUGERIDA
+
+Buenas prácticas implementadas. El pipeline implementa varias buenas prácticas de desarrollo de software. Las revisiones de código mediante pull requests permiten que otro integrante del equipo valide los cambios antes de integrarlos a la rama principal. Las pruebas automatizadas se ejecutan en cada cambio, impidiendo que código defectuoso avance. El despliegue controlado solo ocurre en push a main después de que todas las etapas anteriores terminen correctamente. Los artefactos se versionan por ejecución y el resumen del resultado queda visible en GITHUB_STEP_SUMMARY para revisión posterior.
+
+Estrategias para escalar el pipeline. Para escalar el pipeline a entornos de producción o desarrollo colaborativo, se sugiere añadir un environment de staging con secrets de GitHub para el despliegue real, configurar notificaciones automáticas ante fallos del pipeline, implementar protección de rama en main con revisiones obligatorias, añadir análisis de seguridad estático como CodeQL si el repositorio resulta público, y crear entornos de desarrollo colaborativo donde cada rama de funcionalidad dispare una ejecución parcial del pipeline para validar cambios antes del merge.
+
+CONCLUSIONES
+
+Reflexion sobre la importancia de los pipelines en el desarrollo moderno. Los pipelines de integración y entrega continua se han convertido en una práctica esencial del desarrollo de software contemporáneo. Automatizan tareas repetitivas, reducen los errores humanos y permiten que los equipos entreguen software con mayor frecuencia y confianza. En el caso de este sistema de restaurante, el pipeline demuestra que es posible construir un flujo de integración y entrega confiable sin depender de infraestructura costosa ni de servidores propios, utilizando herramientas gratuitas y version controlada. La simulación del despliegue permite validar el proceso completo sin exponer el sistema a riesgos reales, mientras que las compuertas automáticas impiden que código defectuoso llegue a producción.
+
+Aprendizajes adquiridos durante el diseño del proyecto. Durante el diseño y la ejecución de este proyecto se identificaron varias lecciones importantes. La primera es que un pipeline debe ejecutar los mismos comandos que los desarrolladores usan en su máquina local, para que las evidencias sean reales y no simuladas artificialmente. La segunda es que las variables de entorno y los secretos nunca deben incluirse en el repositorio, aunque se utilicen valores ficticios para pruebas de despliegue. La tercera es que los fallos deben documentarse por escrito en lugar de provocarse con commits temporales, manteniendo el historial del repositorio limpio. Finalmente, se confirma que la protección de la rama principal y las revisiones de código son prácticas complementarias que fortalecen la calidad del software entregado.
