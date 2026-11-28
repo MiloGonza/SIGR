@@ -11,3 +11,7 @@ Back/media/
 01-diseno-pipeline.md
 docs/AA2/*.md
 docs/superpowers/
+docs
+*.docx
+*.docx#
+*.pdf
